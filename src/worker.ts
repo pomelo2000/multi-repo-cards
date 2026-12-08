@@ -54,6 +54,8 @@ let buildSeq = 0
 let gitEpoch = 0
 /** 显示范围：默认只看本次（聚焦 + 活跃）；面板切换后按请求更新。 */
 let mode: CardMode = 'focus'
+/** 「最近活动窗口」：只看本次模式下 lastActivityAt 在此窗口内的工作区也显示（默认 12h）。 */
+let activityWindowMs = 12 * 3600_000
 /** 当前聚焦工作区的内部 workspaceId（workspace.changed 事件维护；订阅时先收到当前 context）。 */
 let focusedWsId: string | null = null
 /** 发布检查结果缓存（TTL 60s；失败结果不缓存，下次展开重试）。 */
@@ -387,15 +389,20 @@ async function buildSnapshot(orca: OrcaWorkerApi): Promise<CardsSnapshot> {
   // 「只看本次」过滤：聚焦工作区 ∪ 状态 working/permission ∪ unread。
   if (mode === 'focus' && wanted.length > 0) {
     const focusRowId = await resolveFocusRowId(orca, list.workspaces, warnings)
-    // 只认「实际在干活」的工作区：聚焦 ∪ 状态 working/permission ∪ unread。
+    // 「只看本次」显示集合（四类并集）：
+    // 1. 聚焦工作区（若为 git 仓库）；2. 状态 working/permission；3. unread；
+    // 4. 最近活动窗口（lastActivityAt 在 activityWindowMs 内）——主人的开发对话常发生在文件夹工作区
+    // （非 git 仓库，不产生卡片），工作区空闲时靠窗口信号展示近期活跃的仓库。
     // 不包含 'active' 与 terminalCount>0——Orca 几乎每个工作区都保留已打开的终端
     // （terminalCount>0 是常态、'active' 仅表示有终端），包含它们等于放开过滤（主人实测 bug 1）。
+    const now = Date.now()
     wanted = wanted.filter(
       (w: WorkspaceRow) =>
         w.id === focusRowId ||
         w.status?.state === 'working' ||
         w.status?.state === 'permission' ||
-        Boolean(w.status?.unread)
+        Boolean(w.status?.unread) ||
+        (w.status?.lastActivityAt != null && now - w.status.lastActivityAt <= activityWindowMs)
     )
   }
 
@@ -428,10 +435,15 @@ async function buildSnapshot(orca: OrcaWorkerApi): Promise<CardsSnapshot> {
 export default function activate(orca: OrcaWorkerApi): void {
   generation++ // 每次激活换代：停用前在途的构建结果作废
   // 有正在同步的（事件触发后去抖中）就等它，避免返回过期快照。
-  orca.panels.handle('cards.get', async (input?: { mode?: CardMode }) => {
-    if (input?.mode && input.mode !== mode) {
-      // 面板打开时带来持久化的 mode：与当前不同就按新模式强制重读。
-      mode = input.mode
+  orca.panels.handle('cards.get', async (input?: { mode?: CardMode; activityWindowHours?: number }) => {
+    const win = input?.activityWindowHours
+    const windowChanged = win !== undefined && win > 0 && win * 3600_000 !== activityWindowMs
+    if (windowChanged) activityWindowMs = win * 3600_000
+    const nextMode = input?.mode
+    const modeChanged = nextMode !== undefined && nextMode !== mode
+    if (modeChanged) mode = nextMode
+    if (modeChanged || windowChanged) {
+      // 面板打开时带来持久化的 mode / 活动窗口：与当前不同就按新设置强制重读。
       return freshBuild(orca, false)
     }
     if (pendingRebuild) {
@@ -443,17 +455,25 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   // 切换显示范围：设置 mode 并强制按新模式重读（不走 pending，避免拿到旧 mode 的结果）。
   // 失败时 handleSyncError 会清 last + 发 cards.error，面板明确看到快照与 mode 不符（#1）。
-  orca.panels.handle('cards.setMode', async ({ mode: m }: { mode: CardMode }) => {
-    if (mode === m) {
-      if (pendingRebuild) {
-        pendingRebuild = false
-        return freshBuild(orca, false)
+  orca.panels.handle(
+    'cards.setMode',
+    async ({ mode: m, activityWindowHours }: { mode: CardMode; activityWindowHours?: number }) => {
+      const windowChanged =
+        activityWindowHours !== undefined &&
+        activityWindowHours > 0 &&
+        activityWindowHours * 3600_000 !== activityWindowMs
+      if (windowChanged) activityWindowMs = activityWindowHours * 3600_000
+      if (mode === m) {
+        if (windowChanged || pendingRebuild) {
+          pendingRebuild = false
+          return freshBuild(orca, false)
+        }
+        return pending ?? last ?? scheduleSync(orca, 0)
       }
-      return pending ?? last ?? scheduleSync(orca, 0)
+      mode = m
+      return freshBuild(orca, false)
     }
-    mode = m
-    return freshBuild(orca, false)
-  })
+  )
 
   // 手动刷新：强制一轮新构建，不走 pending——在途构建可能基于预清理的旧缓存；发布检查缓存一起重查。
   orca.panels.handle('cards.refresh', () => {
@@ -562,6 +582,7 @@ export function deactivate(): void {
   dirty = false
   pendingRebuild = false
   mode = 'focus'
+  activityWindowMs = 12 * 3600_000
   focusedWsId = null
   gitCache.clear()
   gitEpoch++

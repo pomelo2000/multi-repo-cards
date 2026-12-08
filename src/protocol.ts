@@ -5,10 +5,10 @@ export {}
 
 declare module 'orca' {
   interface PluginRequests {
-    /** 面板打开时的初始快照；worker 没缓存过就现取。mode 变化时强制按新模式重读。 */
-    'cards.get': { input: { mode?: CardMode }; output: CardsSnapshot }
+    /** 面板打开时的初始快照；worker 没缓存过就现取。mode / 活动窗口变化时强制按新设置重读。 */
+    'cards.get': { input: { mode?: CardMode; activityWindowHours?: number }; output: CardsSnapshot }
     /** 切换显示范围（只看本次 / 全部）：设置 worker 的 mode 并按新模式重读。 */
-    'cards.setMode': { input: { mode: CardMode }; output: CardsSnapshot }
+    'cards.setMode': { input: { mode: CardMode; activityWindowHours?: number }; output: CardsSnapshot }
     /** 手动刷新：清掉 git 缓存强制重读一遍，返回新快照。 */
     'cards.refresh': { output: CardsSnapshot }
     /** 发布检查：对一个仓库执行只读 git 检查（结果缓存约 60s；失败不缓存）。 */

@@ -316,7 +316,7 @@ test('持久化的显示范围在打开时传给 cards.get', async () => {
     }
   })
   const v = await mount(panel, { host, persisted: { plugin: { mode: 'all' } } })
-  assert.deepEqual(seenInput, { mode: 'all' })
+  assert.deepEqual(seenInput, { mode: 'all', activityWindowHours: 12 })
   await v.unmount()
 })
 
@@ -496,5 +496,19 @@ test('#8: 发布检查失败可重试、成功未过期不重查', async () => {
   await v.toggle(section) // 收起
   await v.toggle(section) // 再展开：成功结果未过期 → 不重查
   assert.equal(calls, 2)
+  await v.unmount()
+})
+test('活动窗口设置持久化并随请求携带', async () => {
+  let seenInput: unknown = null
+  const host = mockHost({
+    requests: {
+      'cards.get': (input) => {
+        seenInput = input
+        return { ...snapshot, mode: 'focus' }
+      }
+    }
+  })
+  const v = await mount(panel, { host, persisted: { plugin: { activityWindowHours: '6' } } })
+  assert.deepEqual(seenInput, { mode: 'focus', activityWindowHours: 6 })
   await v.unmount()
 })

@@ -47,6 +47,7 @@ const RELEASE_CHECK_TTL_MS = 60_000
 /** 快照 mode 与持久化选择不一致（worker 重启回退）时提示，但不自动纠正（#10：避免双面板互相纠正的活锁）。 */
 const modeMismatch = atom(false)
 /** 发布检查规则（面板内设置区 + persist；权限不变约束下不使用 contributes.settings）。 */
+const activityWindowHoursStr = atom('activityWindowHours', '12', { persist: 'plugin' })
 const targetBranchesStr = atom('targetBranches', DEFAULT_TARGET_BRANCHES_STR, { persist: 'plugin' })
 const mainBranchStr = atom('mainBranch', DEFAULT_MAIN_BRANCH_STR, { persist: 'plugin' })
 const configPatternsStr = atom('configPatterns', DEFAULT_CONFIG_PATTERNS_STR, { persist: 'plugin' })
@@ -110,7 +111,7 @@ async function switchMode(next: CardMode): Promise<void> {
   set(mode, next) // persist: 'plugin' 自动保存
   set(refreshing, true)
   try {
-    const answer = await plugin.request('cards.setMode', { mode: next })
+    const answer = await plugin.request('cards.setMode', { mode: next, activityWindowHours: windowHours() })
     applySnapshot(answer)
     set(modeMismatch, false)
   } catch (err) {
@@ -140,10 +141,18 @@ export function setup(ctx: PanelContext): void {
       set(oversized, payload)
     })
   )
-  void plugin.request('cards.get', { mode: read(mode) }).then(
-    (answer) => applySnapshot(answer),
-    (err: unknown) => set(error, err instanceof Error ? err.message : String(err))
-  )
+  void plugin
+    .request('cards.get', { mode: read(mode), activityWindowHours: windowHours() })
+    .then(
+      (answer) => applySnapshot(answer),
+      (err: unknown) => set(error, err instanceof Error ? err.message : String(err))
+    )
+}
+
+/** 面板设置的活动窗口（小时），无效值回退默认 12。 */
+function windowHours(): number {
+  const n = Number(read(activityWindowHoursStr))
+  return Number.isFinite(n) && n > 0 ? n : 12
 }
 
 function openPr(url: string): void {
@@ -427,6 +436,13 @@ export default function Panel() {
         description="目标分支、主分支与配置/迁移文件模式（逗号分隔 glob）；只读 git 检查，不 fetch、不推送"
       >
         <Stack gap="sm">
+          <Input
+            label="最近活动窗口（小时）"
+            labelHidden
+            placeholder="12"
+            value={read(activityWindowHoursStr)}
+            onChange={(value) => set(activityWindowHoursStr, value)}
+          />
           <Input
             label="目标分支"
             labelHidden

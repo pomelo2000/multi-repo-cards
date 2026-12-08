@@ -1541,3 +1541,132 @@ test('deriveStatus：无工作 agent + 终端开着 + state active 不显示「�
   assert.equal(card.needsHuman, false)
   await worker.deactivate()
 })
+
+test('只看本次：最近活动窗口内的工作区显示，窗口外与无活动隐藏', async () => {
+  const now = Date.now()
+  const base = {
+    kind: 'worktree',
+    projectId: 'p1',
+    path: 'C:/no-such-dir/x',
+    branch: 'main',
+    hostId: 'local'
+  }
+  const rows = [
+    {
+      id: 'w-recent',
+      ...base,
+      name: 'web-近期活跃',
+      status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: now - 1000 }
+    },
+    {
+      id: 'w-old',
+      ...base,
+      name: 'web-久未活动',
+      status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: now - 20 * 3600_000 }
+    },
+    {
+      id: 'w-null',
+      ...base,
+      name: 'web-无活动',
+      status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: null }
+    }
+  ]
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: rows, truncated: false },
+      'project.list': projectList,
+      'agents.list': noAgents
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  const snap = await worker.request('cards.get', {})
+  const ids = snap.groups.flatMap((g) => g.cards).map((c) => c.workspaceId)
+  assert.deepEqual(ids, ['w-recent']) // 默认窗口 12h：1s 前显示，20h 前与无活动隐藏
+  await worker.deactivate()
+})
+
+test('只看本次：活动窗口设置生效（小时数可调）', async () => {
+  const now = Date.now()
+  const base = {
+    kind: 'worktree',
+    projectId: 'p1',
+    path: 'C:/no-such-dir/x',
+    branch: 'main',
+    hostId: 'local'
+  }
+  const rows = [
+    {
+      id: 'w-2h',
+      ...base,
+      name: 'web-两小时前',
+      status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: now - 2 * 3600_000 }
+    },
+    {
+      id: 'w-20h',
+      ...base,
+      name: 'web-二十小时前',
+      status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: now - 20 * 3600_000 }
+    }
+  ]
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: rows, truncated: false },
+      'project.list': projectList,
+      'agents.list': noAgents
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  const snap1 = await worker.request('cards.get', {}) // 默认窗口 12h
+  assert.deepEqual(snap1.groups.flatMap((g) => g.cards).map((c) => c.workspaceId), ['w-2h'])
+  // 窗口设为 1h：2h 前的也不显示（窗口变化强制重读）。
+  const snap2 = await worker.request('cards.get', { activityWindowHours: 1 })
+  assert.deepEqual(snap2.groups.flatMap((g) => g.cards).map((c) => c.workspaceId), [])
+  // 窗口设回 24h：两者都显示。
+  const snap3 = await worker.request('cards.get', { activityWindowHours: 24 })
+  assert.deepEqual(snap3.groups.flatMap((g) => g.cards).map((c) => c.workspaceId).sort(), ['w-20h', 'w-2h'])
+  await worker.deactivate()
+})
+
+test('只看本次：窗口与 working/unread/聚焦是并集', async () => {
+  const now = Date.now()
+  const base = {
+    kind: 'worktree',
+    projectId: 'p1',
+    path: 'C:/no-such-dir/x',
+    branch: 'main',
+    hostId: 'local'
+  }
+  const rows = [
+    {
+      id: 'w-working-old',
+      ...base,
+      name: 'web-干活但久未活动',
+      status: { state: 'working', unread: false, terminalCount: 0, lastActivityAt: now - 30 * 3600_000 }
+    },
+    {
+      id: 'w-unread-old',
+      ...base,
+      name: 'web-未读但久未活动',
+      status: { state: 'inactive', unread: true, terminalCount: 0, lastActivityAt: now - 30 * 3600_000 }
+    },
+    {
+      id: 'w-recent',
+      ...base,
+      name: 'web-近期活跃',
+      status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: now - 1000 }
+    }
+  ]
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: rows, truncated: false },
+      'project.list': projectList,
+      'agents.list': noAgents
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  const snap = await worker.request('cards.get', {})
+  const ids = snap.groups.flatMap((g) => g.cards).map((c) => c.workspaceId).sort()
+  // working 与 unread 即使窗口外也显示；窗口内也显示——四类并集。
+  assert.deepEqual(ids, ['w-recent', 'w-unread-old', 'w-working-old'])
+  await worker.deactivate()
+})
