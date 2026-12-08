@@ -1,0 +1,38 @@
+{
+  "manifestVersion": 2,
+  "id": "multi-repo-cards",
+  "name": "多仓库任务卡片",
+  "version": "0.1.0",
+  "description": "把一个开发任务涉及的多个仓库（Orca worktree）显示为卡片：项目名、仓库地址、worktree 路径、当前分支、负责 agent、状态与 PR 链接，并随工作区与 agent 状态实时更新。",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "multi-repo-cards",
+        "title": "多仓库任务卡片",
+        "icon": "blocks",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "events": [
+      { "on": "workspace.created" },
+      { "on": "workspace.removed" },
+      { "on": "agent.status.changed" },
+      { "on": "workspace.changed" }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "agent:read"
+    }
+  ]
+}

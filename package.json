@@ -1,0 +1,9 @@
+{
+  "name": "multi-repo-cards",
+  "private": true,
+  "description": "多仓库任务卡片（Orca 插件）：dev 依赖仅用于本地类型检查（npx tsc -p .）；插件本身没有构建步骤，node_modules 不入库。",
+  "devDependencies": {
+    "typescript": "^5.9.0",
+    "@types/node": "^22.0.0"
+  }
+}
