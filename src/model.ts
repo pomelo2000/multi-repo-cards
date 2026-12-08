@@ -80,7 +80,8 @@ export function toCard(
     prUrl: git.pr?.url ?? null,
     prChecked: git.prChecked,
     remoteHost: hostId !== 'local' && hostId !== null ? hostId : null,
-    lastActivityAt: ws.status?.lastActivityAt ?? null
+    lastActivityAt: ws.status?.lastActivityAt ?? null,
+    foldedCount: 0 // 合并计数由 buildSnapshot 按项目填充
   }
 }
 

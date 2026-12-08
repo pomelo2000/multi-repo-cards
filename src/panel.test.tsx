@@ -24,6 +24,7 @@ function card(overrides: Partial<CardsSnapshot['groups'][number]['cards'][number
     prChecked: true,
     remoteHost: null,
     lastActivityAt: 2000,
+    foldedCount: 0,
     ...overrides
   }
 }
@@ -510,5 +511,26 @@ test('活动窗口设置持久化并随请求携带', async () => {
   })
   const v = await mount(panel, { host, persisted: { plugin: { activityWindowHours: '6' } } })
   assert.deepEqual(seenInput, { mode: 'focus', activityWindowHours: 6 })
+  await v.unmount()
+})
+test('折叠计数提示显示（同项目多工作树）', async () => {
+  const host = mockHost({
+    requests: {
+      'cards.get': () => ({
+        ...snapshot,
+        mode: 'focus',
+        groups: [
+          {
+            key: 'project:web-portal',
+            kind: 'project',
+            title: 'web-portal',
+            cards: [card({ foldedCount: 2, status: 'idle', taskTitle: null })]
+          }
+        ]
+      })
+    }
+  })
+  const v = await mount(panel, { host })
+  assert.ok(v.find({ text: '+2 个工作树（旧）' }))
   await v.unmount()
 })

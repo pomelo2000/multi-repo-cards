@@ -35,7 +35,7 @@ const wsList = {
       id: 'w3',
       kind: 'worktree',
       name: 'web-清理',
-      projectId: 'p1',
+      projectId: 'p3',
       path: 'C:\\no-such-dir\\web-cleanup',
       branch: 'main',
       hostId: 'local',
@@ -46,7 +46,7 @@ const wsList = {
       id: 'w6',
       kind: 'worktree',
       name: 'web-等批准',
-      projectId: 'p1',
+      projectId: 'p4',
       path: 'C:\\no-such-dir\\web-approval',
       branch: 'feat/approve',
       hostId: 'local',
@@ -57,7 +57,7 @@ const wsList = {
       id: 'w5',
       kind: 'worktree',
       name: 'api-远程',
-      projectId: 'p2',
+      projectId: 'p5',
       path: '/remote/api',
       branch: 'feat/remote',
       hostId: 'ssh:build',
@@ -68,7 +68,7 @@ const wsList = {
       id: 'w4',
       kind: 'folder',
       name: '笔记',
-      projectId: 'p4',
+      projectId: 'p6',
       path: 'C:\\no-such-dir\\notes',
       branch: 'main',
       hostId: null,
@@ -80,9 +80,12 @@ const wsList = {
 
 const projectList = {
   projects: [
-    { id: 'p1', name: 'web-portal', kind: 'git', hostId: 'local', path: 'C:\\no-such-dir\\web' },
-    { id: 'p2', name: 'api-server', kind: 'git', hostId: 'local', path: 'C:\\no-such-dir\\api' },
-    { id: 'p4', name: '笔记', kind: 'folder', hostId: null, path: 'C:\\no-such-dir\\notes' }
+    { id: 'p1', name: 'web-portal', kind: 'git', hostId: 'local', path: 'C:\no-such-dir\web' },
+    { id: 'p2', name: 'api-server', kind: 'git', hostId: 'local', path: 'C:\no-such-dir\api' },
+    { id: 'p3', name: 'web-cleanup', kind: 'git', hostId: 'local', path: 'C:\no-such-dir\web-cleanup' },
+    { id: 'p4', name: 'web-approval', kind: 'git', hostId: 'local', path: 'C:\no-such-dir\web-approval' },
+    { id: 'p5', name: 'api-remote', kind: 'git', hostId: 'local', path: 'C:\no-such-dir\api-remote' },
+    { id: 'p6', name: '笔记', kind: 'folder', hostId: null, path: 'C:\no-such-dir\notes' }
   ],
   truncated: false
 }
@@ -108,10 +111,10 @@ test('builds a snapshot grouped by project with host-derived statuses', async ()
   const worker = await mountWorker(main, { host: hostWith() })
   const snap = await worker.request('cards.setMode', { mode: 'all' })
 
-  assert.equal(snap.groups.length, 2)
+  assert.equal(snap.groups.length, 5) // 每项目单工作树，5 个项目
   assert.equal(snap.groups[0].kind, 'project')
-  assert.equal(snap.groups[0].title, 'api-server')
-  assert.equal(snap.groups[1].title, 'web-portal')
+  assert.equal(snap.groups[0].title, 'api-remote') // localeCompare：api-remote < api-server < web-approval < web-cleanup < web-portal
+  assert.equal(snap.groups[1].title, 'api-server')
   // w4（folder + 非 git 项目）被过滤；w5/w6 是 worktree 要展示
   assert.equal(snap.groups.flatMap((g) => g.cards).length, 5)
 
@@ -373,7 +376,7 @@ test('workspace.removed drops the card from the snapshot', async () => {
 test('cards.refresh clears the git cache and answers a fresh snapshot', async () => {
   const worker = await mountWorker(main, { host: hostWith() })
   const snap = await worker.request('cards.refresh')
-  assert.equal(snap.groups.length, 2)
+  assert.equal(snap.groups.length, 3) // focus 模式（默认）：w1/w6/w5
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
 })
@@ -494,7 +497,7 @@ test('#6: 快照超过 post 上限时发 cards.oversized 而不是静默丢弃',
     id: 'w' + i,
     kind: 'worktree',
     name: longName + i,
-    projectId: 'p' + (i % 5),
+    projectId: 'p' + i, // 每项目单工作树（避免同项目合并）
     path: longPath + i,
     branch: 'feat/' + i,
     hostId: 'ssh:build',
@@ -597,7 +600,7 @@ test('#1: 超限守卫按 UTF-8 字节数计算（中文内容不被放行）', 
     id: 'w' + i,
     kind: 'worktree',
     name: '工作区名称'.repeat(50) + i,
-    projectId: 'p' + (i % 5),
+    projectId: 'p' + i, // 每项目单工作树（避免同项目合并）
     path: 'C:\\no-such-dir\\worktree-path-' + i,
     branch: 'feat/' + i,
     hostId: 'ssh:build',
@@ -1229,7 +1232,7 @@ test('#14: 请求响应超限时快照带 oversizedBytes', async () => {
     id: 'w' + i,
     kind: 'worktree',
     name: longName + i,
-    projectId: 'p' + (i % 5),
+    projectId: 'p' + i, // 每项目单工作树（避免同项目合并）
     path: longPath + i,
     branch: 'feat/' + i,
     hostId: 'ssh:build',
@@ -1474,24 +1477,28 @@ test('focus 过滤：active 与仅开终端（terminalCount>0）的工作区不�
     {
       id: 'w-active',
       ...base,
+      projectId: 'p1',
       name: 'web-活跃',
       status: { state: 'active', unread: false, terminalCount: 2, lastActivityAt: null }
     },
     {
       id: 'w-term',
       ...base,
+      projectId: 'p2',
       name: 'web-有终端',
       status: { state: 'inactive', unread: false, terminalCount: 3, lastActivityAt: null }
     },
     {
       id: 'w-unread',
       ...base,
+      projectId: 'p3',
       name: 'web-未读',
       status: { state: 'inactive', unread: true, terminalCount: 1, lastActivityAt: null }
     },
     {
       id: 'w-working',
       ...base,
+      projectId: 'p4',
       name: 'web-干活',
       status: { state: 'working', unread: false, terminalCount: 1, lastActivityAt: null }
     }
@@ -1555,18 +1562,21 @@ test('只看本次：最近活动窗口内的工作区显示，窗口外与无�
     {
       id: 'w-recent',
       ...base,
+      projectId: 'p1',
       name: 'web-近期活跃',
       status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: now - 1000 }
     },
     {
       id: 'w-old',
       ...base,
+      projectId: 'p2',
       name: 'web-久未活动',
       status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: now - 20 * 3600_000 }
     },
     {
       id: 'w-null',
       ...base,
+      projectId: 'p3',
       name: 'web-无活动',
       status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: null }
     }
@@ -1604,6 +1614,7 @@ test('只看本次：活动窗口设置生效（小时数可调）', async () =>
     {
       id: 'w-20h',
       ...base,
+      projectId: 'p2',
       name: 'web-二十小时前',
       status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: now - 20 * 3600_000 }
     }
@@ -1640,18 +1651,21 @@ test('只看本次：窗口与 working/unread/聚焦是并集', async () => {
     {
       id: 'w-working-old',
       ...base,
+      projectId: 'p1',
       name: 'web-干活但久未活动',
       status: { state: 'working', unread: false, terminalCount: 0, lastActivityAt: now - 30 * 3600_000 }
     },
     {
       id: 'w-unread-old',
       ...base,
+      projectId: 'p2',
       name: 'web-未读但久未活动',
       status: { state: 'inactive', unread: true, terminalCount: 0, lastActivityAt: now - 30 * 3600_000 }
     },
     {
       id: 'w-recent',
       ...base,
+      projectId: 'p3',
       name: 'web-近期活跃',
       status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: now - 1000 }
     }
@@ -1668,5 +1682,213 @@ test('只看本次：窗口与 working/unread/聚焦是并集', async () => {
   const ids = snap.groups.flatMap((g) => g.cards).map((c) => c.workspaceId).sort()
   // working 与 unread 即使窗口外也显示；窗口内也显示——四类并集。
   assert.deepEqual(ids, ['w-recent', 'w-unread-old', 'w-working-old'])
+  await worker.deactivate()
+})
+
+test('同项目多工作树合并：选创建时间最新的，其余折叠为计数', async () => {
+  main._resetForTest() // 挂载前清空模块级状态，避免与前面测试的 last/pending/createdRegistry 互相污染
+  const now = Date.now()
+  const base = {
+    kind: 'worktree',
+    projectId: 'p1',
+    path: 'C:/no-such-dir/x',
+    branch: 'feat/a',
+    hostId: 'local'
+  }
+  const rows = [
+    {
+      id: 'w-new',
+      ...base,
+      name: 'web-新',
+      status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: now - 10 * 3600_000 }
+    },
+    {
+      id: 'w-mid',
+      ...base,
+      name: 'web-中',
+      status: { state: 'working', unread: false, terminalCount: 0, lastActivityAt: now - 20 * 3600_000 }
+    },
+    {
+      id: 'w-old',
+      ...base,
+      name: 'web-旧',
+      status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: now - 30 * 3600_000 }
+    }
+  ]
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: rows, truncated: false },
+      'project.list': projectList,
+      'agents.list': noAgents
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  // 创建时间登记：w-old 先创建、w-mid 后创建（最新）——事件时间优先于 lastActivityAt 回退。
+  await worker.emit('workspace.created', {
+    workspaceId: 'ws-old',
+    workspaceListId: 'w-old',
+    kind: 'worktree',
+    path: 'C:/x',
+    branch: 'feat/a'
+  })
+  await worker.emit('workspace.created', {
+    workspaceId: 'ws-mid',
+    workspaceListId: 'w-mid',
+    kind: 'worktree',
+    path: 'C:/x',
+    branch: 'feat/a'
+  })
+  const snap = await worker.request('cards.setMode', { mode: 'all' })
+  const cards = snap.groups.flatMap((g) => g.cards)
+  assert.equal(cards.length, 1)
+  assert.equal(cards[0].workspaceId, 'w-mid') // 创建时间最新
+  assert.equal(cards[0].foldedCount, 2) // 其余两个折叠
+  await worker.deactivate()
+})
+
+test('合并回退：无创建登记时按 lastActivityAt，极端按路径稳定', async () => {
+  main._resetForTest() // 挂载前清空模块级状态，避免与前面测试的 last/pending/createdRegistry 互相污染
+  const now = Date.now()
+  const base = {
+    kind: 'worktree',
+    projectId: 'p1',
+    path: 'C:/no-such-dir/x',
+    branch: 'feat/a',
+    hostId: 'local'
+  }
+  const rows = [
+    {
+      id: 'w-new',
+      ...base,
+      name: 'web-新',
+      status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: now - 3600_000 }
+    },
+    {
+      id: 'w-old',
+      ...base,
+      name: 'web-旧',
+      status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: now - 2 * 3600_000 }
+    }
+  ]
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: rows, truncated: false },
+      'project.list': projectList,
+      'agents.list': noAgents
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  // 无 created 事件：回退 lastActivityAt，近者胜。
+  const snap = await worker.request('cards.setMode', { mode: 'all' })
+  const cards = snap.groups.flatMap((g) => g.cards)
+  assert.equal(cards.length, 1)
+  assert.equal(cards[0].workspaceId, 'w-new')
+  assert.equal(cards[0].foldedCount, 1)
+  await worker.deactivate()
+})
+
+test('合并：不同项目不合并、projectId 为 null 自成一组', async () => {
+  main._resetForTest() // 挂载前清空模块级状态，避免与前面测试的 last/pending/createdRegistry 互相污染
+  const now = Date.now()
+  const rows = [
+    {
+      id: 'w1',
+      kind: 'worktree',
+      projectId: 'p1',
+      name: 'web-一',
+      path: 'C:/no-such-dir/a',
+      branch: 'feat/a',
+      hostId: 'local',
+      status: { state: 'working', unread: false, terminalCount: 0, lastActivityAt: now - 1000 }
+    },
+    {
+      id: 'w2',
+      kind: 'worktree',
+      projectId: 'p2',
+      name: 'web-二',
+      path: 'C:/no-such-dir/b',
+      branch: 'feat/b',
+      hostId: 'local',
+      status: { state: 'working', unread: false, terminalCount: 0, lastActivityAt: now - 1000 }
+    },
+    {
+      id: 'w-null',
+      kind: 'worktree',
+      projectId: null,
+      name: 'web-无项目',
+      path: 'C:/no-such-dir/c',
+      branch: 'feat/c',
+      hostId: 'local',
+      status: { state: 'working', unread: false, terminalCount: 0, lastActivityAt: now - 1000 }
+    }
+  ]
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: rows, truncated: false },
+      'project.list': projectList,
+      'agents.list': noAgents
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  const snap = await worker.request('cards.setMode', { mode: 'all' })
+  const cards = snap.groups.flatMap((g) => g.cards)
+  assert.equal(cards.length, 3)
+  assert.ok(cards.every((c) => c.foldedCount === 0))
+  await worker.deactivate()
+})
+
+test('合并：focus 模式任一工作树命中过滤即显示项目，卡片为最新创建的', async () => {
+  main._resetForTest() // 挂载前清空模块级状态，避免与前面测试的 last/pending/createdRegistry 互相污染
+  const now = Date.now()
+  const base = {
+    kind: 'worktree',
+    projectId: 'p1',
+    path: 'C:/no-such-dir/x',
+    branch: 'feat/a',
+    hostId: 'local'
+  }
+  const rows = [
+    {
+      id: 'w-latest',
+      ...base,
+      name: 'web-最新',
+      status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: now - 30 * 3600_000 }
+    },
+    {
+      id: 'w-working',
+      ...base,
+      name: 'web-干活',
+      status: { state: 'working', unread: false, terminalCount: 0, lastActivityAt: now - 1000 }
+    }
+  ]
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: rows, truncated: false },
+      'project.list': projectList,
+      'agents.list': noAgents
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  // 登记创建时间：w-latest 最新创建（在 w-working 之后创建）。
+  await worker.emit('workspace.created', {
+    workspaceId: 'ws-working',
+    workspaceListId: 'w-working',
+    kind: 'worktree',
+    path: 'C:/x',
+    branch: 'feat/a'
+  })
+  await worker.emit('workspace.created', {
+    workspaceId: 'ws-latest',
+    workspaceListId: 'w-latest',
+    kind: 'worktree',
+    path: 'C:/x',
+    branch: 'feat/a'
+  })
+  const snap = await worker.request('cards.get', {}) // focus 模式
+  const cards = snap.groups.flatMap((g) => g.cards)
+  assert.equal(cards.length, 1)
+  // w-working 命中过滤使项目可见，但卡片内容 = 最新创建的 w-latest。
+  assert.equal(cards[0].workspaceId, 'w-latest')
+  assert.equal(cards[0].foldedCount, 1)
   await worker.deactivate()
 })

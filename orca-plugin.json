@@ -21,10 +21,18 @@
       }
     ],
     "events": [
-      { "on": "workspace.created" },
-      { "on": "workspace.removed" },
-      { "on": "agent.status.changed" },
-      { "on": "workspace.changed" }
+      {
+        "on": "workspace.created"
+      },
+      {
+        "on": "workspace.removed"
+      },
+      {
+        "on": "agent.status.changed"
+      },
+      {
+        "on": "workspace.changed"
+      }
     ]
   },
   "capabilities": [
@@ -33,6 +41,9 @@
     },
     {
       "kind": "agent:read"
+    },
+    {
+      "kind": "storage:own"
     }
   ]
 }

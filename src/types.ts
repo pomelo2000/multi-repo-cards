@@ -71,6 +71,8 @@ export type RepoCard = {
   remoteHost: string | null
   /** workspace 状态里的最近活动时间。 */
   lastActivityAt: number | null
+  /** 同项目被折叠（合并）的其他工作树数量：>0 时面板显示「+N 个工作树（旧）」。 */
+  foldedCount: number
 }
 
 /** 一个分组：任务（agent 已派发任务）或项目。 */

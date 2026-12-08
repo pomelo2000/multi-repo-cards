@@ -26,6 +26,33 @@ export function _setHostCallTimeoutMsForTest(ms: number): void {
   hostCallTimeoutMs = ms
 }
 
+/** 测试专用：清空全部模块级状态（挂载新 worker 前调用），让每个测试从确定的状态开始。
+ *  生产代码不调用；跨测试泄漏的 last/pending/createdRegistry 等会让测试相互干扰。 */
+export function _resetForTest(): void {
+  generation++
+  buildSeq++
+  gitEpoch++
+  hostCallTimeoutMs = 20_000
+  if (timer !== null) {
+    clearTimeout(timer)
+    timer = null
+  }
+  last = null
+  pending = null
+  pendingReject = null
+  inFlightRejects.clear()
+  dirty = false
+  pendingRebuild = false
+  mode = 'focus'
+  activityWindowMs = 12 * 3600_000
+  gitCache.clear()
+  listIdByWsId.clear()
+  wsIdByListId.clear()
+  createdRegistry.clear()
+  focusedWsId = null
+  releaseCache.clear()
+}
+
 // git 缓存按 workspace.list 的行 id（workspaceListId）索引。
 const gitCache = new Map<
   string,
@@ -56,6 +83,10 @@ let gitEpoch = 0
 let mode: CardMode = 'focus'
 /** 「最近活动窗口」：只看本次模式下 lastActivityAt 在此窗口内的工作区也显示（默认 12h）。 */
 let activityWindowMs = 12 * 3600_000
+/** 工作树创建时间登记表（workspaceListId → 事件接收时间戳）：同项目多工作树合并时选「最新创建」。
+ *  持久化到插件 storage（重启不丢）；插件加载前已存在的工作树无登记 → 回退 lastActivityAt。 */
+const createdRegistry = new Map<string, number>()
+const CREATED_REGISTRY_KEY = 'createdRegistry'
 /** 当前聚焦工作区的内部 workspaceId（workspace.changed 事件维护；订阅时先收到当前 context）。 */
 let focusedWsId: string | null = null
 /** 发布检查结果缓存（TTL 60s；失败结果不缓存，下次展开重试）。 */
@@ -346,6 +377,17 @@ async function resolveFocusRowId(
   return row?.id ?? null
 }
 
+/** 同项目多工作树选「最新创建」：创建时间登记表（事件接收时间）优先，
+ *  无登记回退 lastActivityAt 近似；都无（极端）按路径稳定排序。 */
+function pickNewest(rows: WorkspaceRow[]): WorkspaceRow {
+  return [...rows].sort((a, b) => {
+    const ta = createdRegistry.get(a.id) ?? a.status?.lastActivityAt ?? 0
+    const tb = createdRegistry.get(b.id) ?? b.status?.lastActivityAt ?? 0
+    if (ta !== tb) return tb - ta // 新在前
+    return a.path.localeCompare(b.path) // 稳定回退
+  })[0]
+}
+
 /** 读一遍所有数据，组成快照。workspace.list 整读失败会抛出来（转成错误事件）；
  *  project.list 失败降级为 warnings（与 agents.list 一致），不触发清空面板。 */
 async function buildSnapshot(orca: OrcaWorkerApi): Promise<CardsSnapshot> {
@@ -409,12 +451,54 @@ async function buildSnapshot(orca: OrcaWorkerApi): Promise<CardsSnapshot> {
   if (orca.api.minor < 10 && wanted.length > 0) {
     warnings.push('当前 Orca host API 低于 1.10：无法按工作区读取 agent 状态，卡片不显示 agent（已知局限）')
   }
+  // 同项目多工作树合并（focus 与 all 一致）：只渲染该项目「最新创建」的工作树，
+  // 其余折叠为计数；项目可见性由 wanted（过滤后）决定——任一工作树命中过滤即显示该项目。
+  const projectRows = new Map<string, WorkspaceRow[]>()
+  for (const w of list.workspaces) {
+    if (w.projectId) {
+      const arr = projectRows.get(w.projectId)
+      if (arr) arr.push(w)
+      else projectRows.set(w.projectId, [w])
+    }
+  }
+  const chosenByProject = new Map<string, WorkspaceRow>()
+  const projectCount = new Map<string, number>()
+  for (const [pid, rows] of projectRows) {
+    chosenByProject.set(pid, pickNewest(rows))
+    projectCount.set(pid, rows.length)
+  }
+  const visibleProjects = new Set<string>()
+  for (const w of wanted) if (w.projectId) visibleProjects.add(w.projectId)
+  const renderRows: WorkspaceRow[] = []
+  const renderedIds = new Set<string>()
+  for (const w of wanted) {
+    if (!w.projectId) {
+      renderRows.push(w) // projectId 为 null 自成一组，不合并
+      renderedIds.add(w.id)
+      continue
+    }
+    const chosen = chosenByProject.get(w.projectId)!
+    if (chosen.id === w.id && !renderedIds.has(chosen.id)) {
+      renderRows.push(chosen)
+      renderedIds.add(chosen.id)
+    }
+  }
+  // 选中工作树本身不满足过滤但项目可见（其他工作树命中）：仍渲染选中工作树。
+  for (const [pid, chosen] of chosenByProject) {
+    if (visibleProjects.has(pid) && !renderedIds.has(chosen.id)) {
+      renderRows.push(chosen)
+      renderedIds.add(chosen.id)
+    }
+  }
+
   const cards = await Promise.all(
-    wanted.map(async (w: WorkspaceRow) => {
+    renderRows.map(async (w: WorkspaceRow) => {
       // agent 与 git 并行读取：git 慢不阻塞 agent、agent 慢不阻塞 git。
       const [agents, git] = await Promise.all([fetchAgents(orca, w, warnings), gitInfoFor(w)])
       const project = w.projectId ? projectById.get(w.projectId) ?? null : null
-      return toCard(w, project, agents, git)
+      const card = toCard(w, project, agents, git)
+      if (w.projectId) card.foldedCount = (projectCount.get(w.projectId) ?? 1) - 1
+      return card
     })
   )
 
@@ -433,6 +517,16 @@ async function buildSnapshot(orca: OrcaWorkerApi): Promise<CardsSnapshot> {
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
+  // 恢复工作树创建时间登记表（storage:own；重启不丢）。后台完成，不阻塞事件 handler 注册
+  // （mountWorker 不等 async activate，事件可能在 storage await 完成前投递）。
+  void (async () => {
+    const stored = await orca.storage.get(CREATED_REGISTRY_KEY).catch(() => null)
+    if (Array.isArray(stored)) {
+      for (const entry of stored as [string, number][]) {
+        if (typeof entry[0] === 'string' && typeof entry[1] === 'number') createdRegistry.set(entry[0], entry[1])
+      }
+    }
+  })()
   generation++ // 每次激活换代：停用前在途的构建结果作废
   // 有正在同步的（事件触发后去抖中）就等它，避免返回过期快照。
   orca.panels.handle('cards.get', async (input?: { mode?: CardMode; activityWindowHours?: number }) => {
@@ -525,15 +619,24 @@ export default function activate(orca: OrcaWorkerApi): void {
     return result
   })
 
-  // 新工作区出现：记住它的两个 id（供 agents.list 查询），git 缓存里没有它，重新读。
+  // 新工作区出现：记住它的两个 id（供 agents.list 查询），登记创建时间（合并排序用），重新读。
   orca.events.on('workspace.created', (payload) => {
     rememberIds(payload.workspaceId, payload.workspaceListId)
+    const key = payload.workspaceListId ?? payload.workspaceId
+    if (key) {
+      createdRegistry.set(key, Date.now())
+      void orca.storage.set(CREATED_REGISTRY_KEY, [...createdRegistry.entries()]).catch(() => {})
+    }
     scheduleResync(orca, { workspaceId: payload.workspaceId, workspaceListId: payload.workspaceListId })
   })
 
-  // 工作区删除：清掉它的 git 缓存与 id 映射，以及发布检查缓存（#4）。
+  // 工作区删除：清掉它的 git 缓存与 id 映射、创建登记，以及发布检查缓存（#4）。
   orca.events.on('workspace.removed', (payload) => {
     forgetWorkspace(payload.workspaceId, payload.workspaceListId)
+    const key = payload.workspaceListId ?? payload.workspaceId
+    if (key && createdRegistry.delete(key)) {
+      void orca.storage.set(CREATED_REGISTRY_KEY, [...createdRegistry.entries()]).catch(() => {})
+    }
     for (const k of releaseCache.keys()) {
       if (k.startsWith(`${payload.workspaceId}|`) || (payload.workspaceListId && k.startsWith(`${payload.workspaceListId}|`))) {
         releaseCache.delete(k)

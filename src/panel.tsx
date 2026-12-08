@@ -88,6 +88,16 @@ const AGENT_STATE_LABEL: Record<string, string> = {
   done: '已完成'
 }
 
+/** 项目色：从项目名确定性映射到 4 种彩色主题 tone（亮/暗主题都由 Orca 提供）。
+ *  components 面板没有自定义颜色 API（无 style/className），只有语义 Tone；
+ *  项目超过 4 个时颜色会重复——已知局限（REPORT 说明）。 */
+const PROJECT_TONES = ['accent', 'success', 'warning', 'danger'] as const
+function projectTone(name: string): (typeof PROJECT_TONES)[number] {
+  let h = 5381
+  for (let i = 0; i < name.length; i++) h = ((h * 33) ^ name.charCodeAt(i)) >>> 0
+  return PROJECT_TONES[h % PROJECT_TONES.length]
+}
+
 /** 把请求响应的快照写入面板状态（含体积提示，#14）。 */
 function applySnapshot(answer: CardsSnapshot): void {
   set(snapshot, answer)
@@ -312,12 +322,13 @@ function RepoCardView({ card }: { card: RepoCard }) {
       <Row justify="between" align="start" gap="sm">
         <Stack gap="xs">
           <Row gap="xs" align="center" wrap>
-            <Text weight="semibold">{card.projectName}</Text>
+            <Badge tone={projectTone(card.projectName)}>{card.projectName}</Badge>
             {card.workspaceName !== card.projectName && (
               <Text muted size="xs">
                 {card.workspaceName}
               </Text>
             )}
+            {card.foldedCount > 0 && <Badge tone="neutral">{`+${card.foldedCount} 个工作树（旧）`}</Badge>}
           </Row>
           <Text muted size="xs" truncate>
             {card.path}
@@ -373,17 +384,23 @@ function RepoCardView({ card }: { card: RepoCard }) {
 
 function GroupView({ group }: { group: CardGroup }) {
   return (
-    <Stack gap="sm">
-      <Row gap="xs" align="center">
-        <Text muted size="xs" weight="semibold">
-          {group.kind === 'task' ? '任务' : '项目'}
-        </Text>
-        <Text weight="semibold" truncate>
-          {group.title}
-        </Text>
-        <Badge tone="neutral">{group.cards.length}</Badge>
-      </Row>
-      <Stack gap="sm">
+    <Stack gap="md">
+      <Box background="muted" radius="md" padding="xs" paddingX="sm">
+        <Row gap="xs" align="center">
+          <Text muted size="xs" weight="semibold">
+            {group.kind === 'task' ? '任务' : '项目'}
+          </Text>
+          <Text
+            weight="semibold"
+            truncate
+            tone={group.kind === 'project' ? projectTone(group.title) : undefined}
+          >
+            {group.title}
+          </Text>
+          <Badge tone="neutral">{group.cards.length}</Badge>
+        </Row>
+      </Box>
+      <Stack gap="md">
         {group.cards.map((card) => (
           <RepoCardView key={card.workspaceId} card={card} />
         ))}
